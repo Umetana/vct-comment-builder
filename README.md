@@ -7,9 +7,9 @@
 
 ## 対応版
 
-対応する正式版 4.3.0
+対応する正式版 4.4.0
 
-同期元は正式版リポジトリの `VCT_Comment_Builder`、コミット `c0791ce7f3c683e78e6422b9651dc16c5e7aca0f` です。
+同期元は正式版リポジトリの `VCT_Comment_Builder`、コミット `2b32fbff9fb8a9b83fd8817140a807afc23ee835` です。
 
 Web版では `index.html` を案内ページとして使用します。Builderは `builder.html` から開きます。OBS向けの起動画面やSDK連携は同期対象に含めません。
 

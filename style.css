@@ -1,6 +1,7 @@
 * { box-sizing: border-box; }
 body { --default-font: "Yu Gothic UI", sans-serif; margin: 0; font-family: var(--default-font); color: #eef5fb; }
 #stage { position: relative; width: 100%; height: 100vh; overflow: hidden; }
+.vacuum-marker { position: absolute; transform: translate(-50%, -50%); pointer-events: none; }
 #cards { position: absolute; top: 3%; left: 3%; width: min(440px,94%); max-height: 94%; overflow: hidden; display: grid; align-content: start; gap: 8px; }
 .comment-area-backdrop { position: absolute; top: 3%; left: 3%; width: min(440px,94%); transform-origin: top left; border-style: solid; pointer-events: none; }
 .area-art { position: absolute; inset: 0; overflow: hidden; border-radius: inherit; container-type: size; }
@@ -55,6 +56,28 @@ body { --default-font: "Yu Gothic UI", sans-serif; margin: 0; font-family: var(-
 .avatar { display: grid; place-items: center; background: #386463; overflow: hidden; }
 .avatar img { object-fit: cover; }
 .name,.message { min-width: 0; max-width: 100%; overflow-wrap: anywhere; white-space: pre-wrap; text-shadow: var(--card-text-shadow, none); }
+@property --card-text-glow-level {
+  syntax: "<percentage>";
+  inherits: true;
+  initial-value: 100%;
+}
+#stage.text-glow-crt { animation: text-glow-crt 2.8s linear infinite; }
+#stage.text-glow-neon { animation: text-glow-neon 3.2s ease-in-out infinite; }
+#stage:is(.text-glow-crt, .text-glow-neon) :is(.name, .message) {
+  text-shadow: 0 0 var(--card-text-glow-width)
+    color-mix(in srgb, var(--card-text-glow-color) var(--card-text-glow-level, 100%), transparent);
+}
+@keyframes text-glow-crt {
+  0%, 20%, 25%, 65%, 72%, 100% { --card-text-glow-level: 100%; }
+  22%, 68% { --card-text-glow-level: 30%; }
+}
+@keyframes text-glow-neon {
+  0%, 100% { --card-text-glow-level: 40%; }
+  50% { --card-text-glow-level: 100%; }
+}
+@media (prefers-reduced-motion: reduce) {
+  body[data-mode="builder"] #stage:is(.text-glow-crt, .text-glow-neon) { animation: none; }
+}
 .name { color: var(--card-name-color, inherit); }
 .card-identity { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; min-width: 0; max-width: 100%; }
 .card-service-badge { display: inline-flex; align-items: center; max-width: 100%; overflow-wrap: anywhere; line-height: 1; }
@@ -270,6 +293,7 @@ body[data-mode="obs"] aside[data-side="left"] { left: 12px; right: auto; }
 .popup-origin,.popup-range,.underbar-guide { position: absolute; z-index: 2; }
 .popup-origin,.popup-range { transform: translate(-50%,-50%); }
 .popup-origin { z-index: 3; width: 40px; height: 40px; border: 4px solid #75edda; border-radius: 50%; background: #172330cc; cursor: move; touch-action: none; }
+.vacuum-origin { z-index: 4; color: #fff; font: bold 24px/32px sans-serif; text-align: center; }
 .popup-range { outline: 2px dashed #75edda; background: #73e9db16; pointer-events: none; }
 .underbar-guide { inset-inline: 0; cursor: ns-resize; touch-action: none; }
 .underbar-guide:not([hidden]) { display: grid; }

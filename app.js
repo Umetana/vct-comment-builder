@@ -1,7 +1,7 @@
 (() => {
   'use strict';
   const builder = document.body.dataset.mode === 'builder';
-  const templateVersion = '4.3.0';
+  const templateVersion = '4.4.0';
   const popupMessageEffectsVersion = '4.1.0';
   const motionVersion = '4.2.0';
   const verticalWritingVersion = '4.3.0';
@@ -30,7 +30,9 @@
   const textLightingFields = [
     { key: 'textGlow', label: '文字の発光幅（px・0で無効）', initial: 0, max: 24, step: 1 },
     { key: 'textGlowSource', label: '文字の発光色', initial: 'base', options: glowColors },
-    { key: 'textGlowColor', label: '文字の指定色', initial: '#00eaff' }
+    { key: 'textGlowColor', label: '文字の指定色', initial: '#00eaff' },
+    { key: 'textGlowMotion', label: '文字の発光の動き', initial: 'steady',
+      options: { steady: '一定', crt: 'CRT風のちらつき', neon: 'ネオン風の明滅' } }
   ];
   const areaCorners = [
     { key: 'topLeft', label: '左上' }, { key: 'topRight', label: '右上' },
@@ -238,6 +240,9 @@
   const areaArt = document.createElement('div');
   areaArt.className = 'area-art';
   const areaImage = createAreaImage();
+  const vacuumMarker = createAreaImage();
+  vacuumMarker.className = 'vacuum-marker';
+  stage.insertBefore(vacuumMarker, cards);
   const areaArtFrame = document.createElement('div');
   areaArtFrame.className = 'area-art-frame';
   areaArtFrame.append(areaImage);
@@ -276,6 +281,10 @@
     options: { none: 'なし', sway: 'ゆっくり左右に傾く', float: 'ふわっと浮き沈み', shake: '小さく震える' } };
   const messageTiltField = { key: 'messageTilt', initial: 3, label: '本文の傾き（±°）', min: 1, max: 8 };
   const messageMotionFields = [messageMotionField, messageTiltField];
+  const messageTypingFields = [
+    { key: 'messageTypingDelay', label: '文字送りの開始待ち（ms）', initial: 0, min: 0, max: 10000 },
+    { key: 'messageTypingInterval', label: '1文字ごとの表示間隔（ms）', initial: 35, min: 10, max: 1000 }
+  ];
   const defaultVerticalHeight = 300;
   const verticalFields = [
     { key: 'writing', initial: 'horizontal', label: '本文の書字方向', options: { horizontal: '横書き', vertical: '縦書き（試験）' } },
@@ -289,9 +298,17 @@
       options: { fixed: '固定幅', auto: '本文の列数に合わせる' } }
   ];
   const motionVerticalWidth = { key: 'verticalMaxWidth', initial: 280, label: '縦組みカード幅（px）', min: 160, max: 1200 };
+  const vacuumTargetFields = [
+    { key: 'vacuumX', initial: 50, label: '収束点X（画面の%）', min: 0, max: 100, vacuumOnly: true },
+    { key: 'vacuumY', initial: 50, label: '収束点Y（画面の%）', min: 0, max: 100, vacuumOnly: true },
+    { key: 'vacuumImage', initial: '', label: '収束点の画像（任意）', asset: true, vacuumOnly: true },
+    { key: 'vacuumImageSize', initial: 96, label: '収束点の画像サイズ（px）', min: 16, max: 500, vacuumOnly: true }
+  ];
   const popupFields = [
     ...verticalFields,
-    { key: 'position', initial: 'random', label: '表示位置', options: { random: '画面全体にランダム', anchor: 'コメント欄の基準位置付近' } },
+    { key: 'position', initial: 'random', label: '表示位置', options: {
+      random: '画面全体にランダム', anchor: 'コメント欄の基準位置付近', vacuum: '指定範囲から吸い込み' } },
+    ...vacuumTargetFields,
     { key: 'x', initial: 50, label: '中心X（%）', min: 0, max: 100, anchorOnly: true },
     { key: 'y', initial: 50, label: '中心Y（%）', min: 0, max: 100, anchorOnly: true },
     { key: 'spreadX', initial: 8, label: '左右のばらつき（±%）', min: 0, max: 100, anchorOnly: true },
@@ -312,7 +329,10 @@
     { key: 'width', initial: 600, label: 'カード最大幅（px）', min: 180, max: 1200 },
     { key: 'scale', initial: 100, label: 'カード倍率（%）', min: 25, max: 200 },
     { key: 'bottom', initial: 28, label: '画面下端から（px）', min: 0, max: 500 },
-    { key: 'queue', initial: 20, label: '待機上限', min: 1, max: 100 }
+    { key: 'queue', initial: 20, label: '待機上限', min: 1, max: 100 },
+    { key: 'vacuum', initial: false, label: '収束点へ吸い込む', checkbox: true },
+    { key: 'vacuumProgress', initial: 70, label: '吸い込みを始める位置（進行率%）', min: 5, max: 100, vacuumOnly: true },
+    ...vacuumTargetFields
   ];
   const layoutOptions = [
     { key: 'stack', layout: 'vertical-stack', label: '縦積み', fields: stackFields },
@@ -323,9 +343,9 @@
       motionVerticalWidth,
       { key: 'fall', initial: 'straight', label: 'カードの動き',
         options: { straight: '真下に降る', sway: '左右に揺れながら降る', meteor: '斜めに降る（流星）',
-          rise: '下からふわっと浮く', slide: '横から入って止まる' } },
-      { key: 'typingDirection', initial: 'reading', label: '縦書きの文字送り方向',
-        options: { reading: '読む順（先頭から）', travel: '進行方向に合わせる（試験）' } },
+          rise: '下からふわっと浮く', ascend: '画面下から真上に上がる', slide: '横から入って止まる' } },
+      { key: 'typingDirection', initial: 'reading', label: '縦書き本文の並び',
+        options: { reading: '通常の縦書き', travel: '進行方向に合わせる（一列）' } },
       { key: 'typingOverflow', initial: 'ellipsis', label: '進行方向に合わせる時の長文',
         options: { ellipsis: '一列に省略（…）', full: '全文を一列で流す' } },
       { key: 'fullLineExit', initial: 'natural', label: '全文一列の終了方法',
@@ -362,6 +382,7 @@
     return config[field.key] ?? legacy?.[field.key] ?? field.initial;
   }
   function validLayoutValue(field, value) {
+    if (field.asset) return validCardStyleValue(field, value);
     if (field.checkbox) return typeof value === 'boolean';
     return field.options ? typeof value === 'string' && Object.hasOwn(field.options, value)
       : typeof value === 'number' && Number.isInteger(value / (field.step ?? 1)) && value >= field.min && value <= field.max;
@@ -453,16 +474,47 @@
       stackFit.update();
     }
   }
-  const lifetime = display.createLifetime(removeItem);
+  const vacuumDuration = 700;
+  function animateVacuum(item, card, settings) {
+    const elapsed = Date.now() - item.vacuumStartedAt;
+    if (elapsed >= vacuumDuration || (builder && matchMedia('(prefers-reduced-motion: reduce)').matches)) {
+      removeItem(item.displayOrder);
+      return;
+    }
+    const angle = card.style.getPropertyValue('--popup-angle');
+    const scale = Number(card.style.getPropertyValue('--popup-scale'));
+    const transform = size => `translate(-50%,-50%) scale(${size}) rotate(${angle})`;
+    const animation = card.animate([
+      { left: card.style.left, top: card.style.top, transform: transform(scale) },
+      { left: settings.POPUP_VACUUM_X + '%', top: settings.POPUP_VACUUM_Y + '%', transform: transform(scale * .01) }
+    ], { duration: vacuumDuration, easing: 'cubic-bezier(.55,.05,.9,.45)', fill: 'forwards' });
+    animation.currentTime = elapsed;
+    animation.onfinish = () => { if (card.isConnected) removeItem(item.displayOrder); };
+  }
+  const lifetime = display.createLifetime(id => {
+    const settings = displaySettings();
+    if (!display.popup(settings) || settings.POPUP_PLACEMENT !== 'vacuum') {
+      removeItem(id);
+      return;
+    }
+    const index = items.findIndex(item => item.displayOrder === id);
+    if (index < 0) return;
+    const item = items[index];
+    item.vacuumStartedAt = Date.now();
+    animateVacuum(item, cards.children[index], settings);
+  });
+  function syncLifetime(settings) {
+    lifetime.sync(items.filter(item => item.vacuumStartedAt === undefined), settings);
+  }
   const fall = display.createFall(cards, removeItem);
   const motionFields = layoutOptions.find(group => group.key === 'motion').fields;
   function syncFall() {
-    fall.sync(items, layoutValues('motion', motionFields));
+    fall.sync(items, { ...layoutValues('motion', motionFields), messageTypingDelay: config.messageTyping ? config.messageTypingDelay ?? 0 : 0 });
   }
   window.addEventListener('pagehide', fall.reset);
   const ticker = window.VCT_UNDERBAR.create(removeItem, {
     now: () => performance.now(), frame: fn => requestAnimationFrame(fn),
-    cancel: id => cancelAnimationFrame(id), width: () => cards.clientWidth
+    cancel: id => cancelAnimationFrame(id), width: () => cards.clientWidth, height: () => cards.clientHeight
   });
   let tickerSettings;
   function syncTicker() {
@@ -473,6 +525,8 @@
     const stack = layoutValues('stack', stackFields);
     return { DISPLAY_MODE: config.layout, MAX_ITEMS: stack.limit, AUTO_HIDE_MS: stack.seconds * 1000,
       POPUP_PLACEMENT: p.position, POPUP_X: p.x, POPUP_Y: p.y, POPUP_SPREAD_X: p.spreadX, POPUP_SPREAD_Y: p.spreadY,
+      POPUP_VACUUM_X: p.vacuumX, POPUP_VACUUM_Y: p.vacuumY,
+      POPUP_VACUUM_AREA: p.position === 'vacuum' ? { ...defaultPlacement(), ...config.placement } : undefined,
       POPUP_WIDTH: p.width, POPUP_SCALE: p.scale, POPUP_TILT: p.tilt, POPUP_DURATION: p.seconds, POPUP_MAX_ITEMS: p.limit };
   }
 
@@ -485,10 +539,10 @@
     if (value.popup?.verticalLayout === 'ofuda') value.popup.verticalLayout = 'badge-top';
     if (value.popup?.verticalLayout === 'badge-side') value.popup.verticalLayout = 'columns';
     if (Object.keys(value).some(k => !['layout', 'schemaVersion', 'fontSize', 'font', 'components', 'messageDisplay', 'messageTyping', 'glow', 'flash', 'cardEmoji', 'placement', 'rain', 'confetti', 'cardDecoration', 'categoryColors', 'categoryPalette', 'memberCommentColor', 'cardStyle', 'areaStyle', 'giftColor', 'showBadges', 'showUserFlags', 'giftBoard'].includes(k)
-        && !layoutOptions.some(group => group.key === k) && !messageMotionFields.some(field => field.key === k))) {
+        && !layoutOptions.some(group => group.key === k) && ![...messageMotionFields, ...messageTypingFields].some(field => field.key === k))) {
       throw Error('未対応の設定項目があります。');
     }
-    for (const field of messageMotionFields) {
+    for (const field of [...messageMotionFields, ...messageTypingFields]) {
       if (Object.hasOwn(value, field.key) && !validLayoutValue(field, value[field.key])) throw Error(field.label + 'の設定を確認してください。');
     }
     if ('messageTyping' in value && typeof value.messageTyping !== 'boolean') throw Error('本文の入力演出の設定を確認してください。');
@@ -632,14 +686,13 @@
   }
   const typingSegmenter = typeof Intl.Segmenter === 'function' ? new Intl.Segmenter(undefined, { granularity: 'grapheme' }) : null;
   const typingSteps = 40;
-  const typingInterval = 35;
   const messageMotionSteps = 80;
   const messageMotionStagger = 90;
 
-  function animateMessageParts(content, elapsed, typing, motion, revealLimit = typingSteps) {
-    const reveal = typing && elapsed < revealLimit * typingInterval;
+  function animateMessageParts(content, elapsed, motion, typing) {
+    const reveal = typing && typing.elapsed < typing.delay + typing.limit * typing.interval;
     if (!typingSegmenter || (!reveal && !motion)) return;
-    const limit = motion ? messageMotionSteps : revealLimit;
+    const limit = motion ? messageMotionSteps : typing.limit;
     let step = 0;
     function decorate(node, move = true) {
       step += 1;
@@ -650,7 +703,7 @@
         glyph.append(node);
         node = glyph;
       }
-      const delay = reveal ? Math.min(step, revealLimit) * typingInterval - elapsed : 0;
+      const delay = reveal ? typing.delay + Math.min(step, typing.limit) * typing.interval - typing.elapsed : 0;
       if (delay <= 0) return node;
       const span = document.createElement('span');
       span.className = 'message-typing-step';
@@ -685,6 +738,9 @@
   function supportsMessageTyping(vertical, messageMode) {
     if (vertical) return config.layout === 'popup' || config.layout === 'motion';
     return config.layout !== 'underbar' && messageMode !== 'scroll';
+  }
+  function supportsTypingTiming() {
+    return config.layout === 'popup' || config.layout === 'motion';
   }
 
   function renderCard(item, placed = false) {
@@ -838,8 +894,8 @@
         const fall = writing.fall ?? 'straight';
         const height = (writing.verticalHeight ?? defaultVerticalHeight) + 'px';
         el.style.height = height;
-        if (config.layout === 'motion' && (fall === 'straight' || fall === 'rise') &&
-            writing.typingDirection === 'travel' && config.messageTyping) {
+        if (config.layout === 'motion' && ['straight', 'rise', 'ascend'].includes(fall) &&
+            writing.typingDirection === 'travel') {
           if (writing.typingOverflow === 'full') {
             card.classList.add('motion-full-line');
             el.classList.add('vertical-message-full-column');
@@ -870,24 +926,28 @@
           if (part.type === 'emoji') content.append(safeImage(part.url, part.alt || '絵文字') || part.alt || '絵文字');
         }
       } else content.textContent = body;
-      if (field.id === 'message' && !placed && vertical &&
-          supportsMessageTyping(vertical, messageMode) && config.messageTyping &&
-          Number.isFinite(item.messageTypingStartedAt)) {
-        const started = config.layout === 'motion' ? item.verticalTypingStartedAt : item.messageTypingStartedAt;
-        if (started === undefined) el.classList.add('message-typing-waiting');
-        animateMessageParts(content, started === undefined ? 0 : Math.max(0, Date.now() - started), true, undefined, Infinity);
-      }
-      if (field.id === 'message' && !placed && !vertical && Number.isFinite(item.displayStartedAt)) {
-        const elapsed = Math.max(0, Date.now() - item.displayStartedAt);
-        const typing = config.messageTyping && config.layout !== 'underbar' && messageMode !== 'scroll' &&
-          Number.isFinite(item.messageTypingStartedAt);
-        const motion = messageMotionValue(messageMotionField);
+      if (field.id === 'message' && !placed && Number.isFinite(item.displayStartedAt)) {
+        const now = Date.now();
+        const elapsed = Math.max(0, now - item.displayStartedAt);
+        let typing;
+        if (config.messageTyping && supportsMessageTyping(vertical, messageMode) && Number.isFinite(item.messageTypingStartedAt)) {
+          const [delayField, intervalField] = messageTypingFields;
+          const delay = supportsTypingTiming() ? config[delayField.key] ?? delayField.initial : delayField.initial;
+          const interval = supportsTypingTiming() ? config[intervalField.key] ?? intervalField.initial : intervalField.initial;
+          const waitForMotion = config.layout === 'motion' && (vertical || config.motion?.fall === 'ascend' ||
+            delay !== delayField.initial || interval !== intervalField.initial);
+          const started = waitForMotion ? item.motionTypingStartedAt : item.messageTypingStartedAt;
+          if (started === undefined) el.classList.add('message-typing-waiting');
+          typing = { elapsed: started === undefined ? 0 : Math.max(0, now - started), delay, interval,
+            limit: vertical ? Infinity : typingSteps };
+        }
+        const motion = vertical ? 'none' : messageMotionValue(messageMotionField);
         if (motion === 'shake') {
           el.classList.add('popup-message-motion', 'popup-message-shake');
           el.style.animationDelay = -elapsed + 'ms';
         }
         if (motion === 'sway') el.style.setProperty('--popup-message-angle', messageMotionValue(messageTiltField) + 'deg');
-        animateMessageParts(content, elapsed, typing, motion === 'sway' || motion === 'float' ? motion : undefined);
+        animateMessageParts(content, elapsed, motion === 'sway' || motion === 'float' ? motion : undefined, typing);
       }
       if (verticalColumns && field.id === 'avatar') identityHost.append(el);
       else contentHost.append(el);
@@ -929,7 +989,15 @@
     const underbar = config.layout === 'underbar';
     const falling = config.layout === 'motion';
     const wasUnderbar = cards.classList.contains('underbar');
-    const full = falling || underbar || (popup && settings.POPUP_PLACEMENT === 'random');
+    const vacuum = popup && settings.POPUP_PLACEMENT === 'vacuum';
+    const vacuumOptions = vacuum ? layoutValues('popup', vacuumTargetFields)
+      : underbar && config.underbar?.vacuum ? layoutValues('underbar', vacuumTargetFields) : null;
+    updateAreaImage(vacuumMarker, vacuumOptions ? styleAssetUrl(vacuumOptions.vacuumImage) : '');
+    if (vacuumOptions) Object.assign(vacuumMarker.style, {
+      left: vacuumOptions.vacuumX + '%', top: vacuumOptions.vacuumY + '%', width: vacuumOptions.vacuumImageSize + 'px'
+    });
+    const full = falling || underbar || (popup && settings.POPUP_PLACEMENT !== 'anchor');
+    if (!vacuum) for (const item of items) delete item.vacuumStartedAt;
     if (!falling) fall.reset();
     const stack = layoutValues('stack', stackFields);
     cards.classList.toggle('stack-up', config.layout === 'vertical-stack' && stack.direction === 'up');
@@ -969,8 +1037,11 @@
       const u = layoutValues('underbar', underbarFields);
       const next = { UNDERBAR_DIRECTION: u.direction, UNDERBAR_LANES: u.lanes, UNDERBAR_LANE_MODE: u.laneMode,
         UNDERBAR_LANE_GAP: u.laneGap, UNDERBAR_SPEED: u.speed, UNDERBAR_GAP: u.gap, UNDERBAR_SCALE: u.scale,
-        UNDERBAR_BOTTOM: u.bottom, UNDERBAR_QUEUE: u.queue, UNDERBAR_WIDTH: u.width };
-      if (textMetricsChanged || Object.keys(next).some(key => tickerSettings?.[key] !== next[key])) ticker.reset();
+        UNDERBAR_BOTTOM: u.bottom, UNDERBAR_QUEUE: u.queue, UNDERBAR_WIDTH: u.width,
+        UNDERBAR_VACUUM: u.vacuum, UNDERBAR_VACUUM_PROGRESS: u.vacuumProgress,
+        UNDERBAR_VACUUM_X: u.vacuumX, UNDERBAR_VACUUM_Y: u.vacuumY };
+      if (textMetricsChanged || Object.keys(next).some(key =>
+        key !== 'UNDERBAR_VACUUM_X' && key !== 'UNDERBAR_VACUUM_Y' && tickerSettings?.[key] !== next[key])) ticker.reset();
       tickerSettings = next;
       cards.style.setProperty('--ticker-width', u.width + 'px');
       if (wasUnderbar && items.length === cards.children.length) {
@@ -998,7 +1069,13 @@
       return;
     }
     if (config.layout === 'vertical-stack' && stack.fit) stackFit.start();
-    lifetime.sync(items, settings);
+    if (vacuum) {
+      const rendered = [...cards.children];
+      [...items].forEach((item, i) => {
+        if (item.vacuumStartedAt !== undefined) animateVacuum(item, rendered[i], settings);
+      });
+    }
+    syncLifetime(settings);
   }
   function receive(item, { canTrigger = true } = {}) {
     const entry = { ...item, displayOrder: ++serial, displayStartedAt: Date.now(), popupSeed: display.createSeed() };
@@ -1021,7 +1098,7 @@
       }
       if (config.layout === 'vertical-stack' && config.stack?.fit) stackFit.add(card);
       if (config.layout === 'motion') syncFall();
-      else lifetime.sync(items, settings);
+      else syncLifetime(settings);
     }
     if (canTrigger && item.event?.isSupport) {
       if (config.rain?.enabled) screen.play({ kind: 'emoji-rain', ...rainSettings() });
@@ -1131,17 +1208,22 @@
         if (field.checkbox) return `<label class="stack-fit-input"><input id="${id}" type="checkbox"> ${field.label}</label>`;
         return `<label>${field.label}${field.options
           ? `<select id="${id}">${Object.entries(field.options).map(([value, label]) => `<option value="${value}">${label}</option>`).join('')}</select>`
+          : field.asset ? `<input id="${id}" type="text" maxlength="512" spellcheck="false">`
           : `<input id="${id}" type="number" min="${field.min}" max="${field.max}" step="${field.step ?? 1}"${field.optional ? ' placeholder="未指定" aria-describedby="stack-inset-hint"' : ''}>`}</label>`;
       }).join('')}</div>${group.key === 'stack'
         ? '<p id="stack-inset-hint">上下の%を両方空欄にすると、コメント欄の上下の余白（px）を使います。</p>'
         : group.key === 'motion' ? '<p id="motion-y-hint"></p>'
-        : `<label><input id="edit-${group.key}" type="checkbox"> ${builder ? 'プレビューで配置を編集' : 'マウスで配置を編集'}</label>`}</fieldset>`).join('')}
+        : `<label><input id="edit-${group.key}" type="checkbox"> ${builder ? 'プレビューで配置を編集' : 'マウスで配置を編集'}</label>
+        <label hidden><input id="edit-vacuum-${group.key}" type="checkbox"> マウスで収束点を配置</label>`}</fieldset>`).join('')}
     <fieldset id="placement"><legend>コメント欄の配置</legend><div class="positions">${placementFields.map(f =>
       `<label>${f.label}<input id="pos-${f.key}" type="number" min="${f.min}" max="${f.max}" step="${f.key === 'scale' ? 'any' : 1}"></label>`
     ).join('')}</div><label><input id="edit-area" type="checkbox"> ${builder ? 'プレビューで配置を編集' : 'マウスで配置を編集'}</label></fieldset>
     <fieldset><legend>表示要素と並び順</legend>
     <label>長文の表示<select id="message-mode"><option value=""></option>${Object.entries(messageModes).map(([mode, label]) => `<option value="${mode}">${label}</option>`).join('')}</select></label>
     <label><input id="message-typing" type="checkbox">本文を一文字ずつ表示（試験）</label>
+    <div id="message-typing-timing" hidden><div class="positions">${messageTypingFields.map(field =>
+      `<label>${field.label}<input id="${field.key}" type="number" min="${field.min}" max="${field.max}" step="1"></label>`
+    ).join('')}</div></div>
     <label>${messageMotionField.label}<select id="message-motion">${Object.entries(messageMotionField.options).map(([value, label]) =>
       `<option value="${value}">${label}</option>`).join('')}</select></label>
     <label>${messageTiltField.label}<input id="message-tilt" type="number" min="${messageTiltField.min}" max="${messageTiltField.max}"></label>
@@ -1222,6 +1304,7 @@
     // 配布版で新設した設定項目は、実際にJSONへ含まれる場合だけ必要版を引き上げる。
     const popup = settings.popup ?? {};
     const motion = settings.motion ?? {};
+    const underbar = settings.underbar ?? {};
     const cardStyle = settings.cardStyle ?? {};
     const hasVerticalWriting = verticalFields.some(({ key }) => Object.hasOwn(popup, key) || Object.hasOwn(motion, key)) ||
       [motionVerticalWidth.key, 'typingDirection', 'typingOverflow', 'fullLineExit', 'fullLineFadeAfter']
@@ -1235,6 +1318,13 @@
       Object.hasOwn(settings, 'messageMotion') || Object.hasOwn(settings, 'messageTilt');
     let required = hasMotion ? motionVersion : hasPopupMessageEffects ? popupMessageEffectsVersion : firstTemplateVersion;
     if (hasVerticalWriting || hasImageRotation || hasCardInsets) required = verticalWritingVersion;
+    const hasVacuum = popup.position === 'vacuum' || vacuumTargetFields.some(({ key }) =>
+      Object.hasOwn(popup, key) || Object.hasOwn(underbar, key)) ||
+      Object.hasOwn(underbar, 'vacuum') || Object.hasOwn(underbar, 'vacuumProgress');
+    const hasNewMotion = motion.fall === 'ascend' || (settings.layout === 'motion' && motion.writing === 'vertical' &&
+      [undefined, 'straight', 'rise'].includes(motion.fall) && motion.typingDirection === 'travel' && !settings.messageTyping);
+    if (hasVacuum || hasNewMotion || Object.hasOwn(cardStyle, 'textGlowMotion') ||
+        messageTypingFields.some(({ key }) => Object.hasOwn(settings, key))) required = templateVersion;
     if (trialLetterSpacing && Object.hasOwn(settings.cardStyle ?? {}, 'letterSpacing')) required = templateVersion;
     minimumTemplateVersion.textContent = `設定JSONの最小対応テンプレート版 ${required}`;
   }
@@ -1380,6 +1470,8 @@
     stage.classList.toggle('card-gradient-radial', style.gradient === 'radial');
     stage.classList.toggle('card-frame-glow', !!style.frameGlow);
     stage.classList.toggle('card-frame-pulse', !!style.frameGlow && style.frameGlowMotion === 'pulse');
+    stage.classList.toggle('text-glow-crt', !!textGlow && style.textGlowMotion === 'crt');
+    stage.classList.toggle('text-glow-neon', !!textGlow && style.textGlowMotion === 'neon');
     stage.classList.toggle('has-card-image', Boolean(source || style.images?.length));
     const properties = {
       '--card-background': background && rgbChannels(background),
@@ -1392,6 +1484,8 @@
       '--card-border-width': customBorder ? (borderWidth ?? 4) + 'px' : undefined,
       '--card-border-alpha': borderOpacity === undefined ? undefined : borderOpacity + '%',
       '--card-text-shadow': textGlow ? `0 0 ${textGlow}px ${textGlowColor}` : undefined,
+      '--card-text-glow-width': textGlow ? textGlow + 'px' : undefined,
+      '--card-text-glow-color': textGlow ? textGlowColor : undefined,
       '--card-frame-glow': frameGlow(style, borderColor ?? '#82daca'),
       '--card-art-source': source ? `url(${JSON.stringify(source)})` : undefined,
       '--card-art-size': style.imageFit && style.imageFit !== 'stretch' ? style.imageFit : '100% 100%',
@@ -1489,6 +1583,11 @@
     };
   }
   const popupMarker = document.createElement('div');
+  const vacuumHandle = document.createElement('div');
+  vacuumHandle.className = 'popup-origin vacuum-origin';
+  vacuumHandle.title = 'ドラッグで収束点を移動';
+  vacuumHandle.textContent = '＋';
+  vacuumHandle.hidden = true;
   popupMarker.className = 'popup-origin';
   popupMarker.title = 'ドラッグで起点を移動、ホイールでカード倍率を変更';
   const popupRange = document.createElement('div');
@@ -1517,6 +1616,22 @@
   }
   function updateModeGuides() {
     const popup = layoutValues('popup', popupFields);
+    let vacuumEditing = false;
+    for (const mode of ['popup', 'underbar']) {
+      const toggle = get('#edit-vacuum-' + mode);
+      const available = config.layout === mode && (mode === 'popup' ? popup.position === 'vacuum' : config.underbar?.vacuum === true);
+      toggle.closest('label').hidden = !available;
+      if (!available) toggle.checked = false;
+      if (toggle.checked) {
+        vacuumEditing = true;
+        const { vacuumX: x, vacuumY: y } = layoutValues(mode, vacuumTargetFields);
+        vacuumHandle.style.left = x + '%';
+        vacuumHandle.style.top = y + '%';
+        vacuumEditor.setValue({ x, y });
+      }
+    }
+    vacuumHandle.hidden = !vacuumEditing;
+    vacuumEditor.setEnabled(vacuumEditing);
     const popupToggle = get('#edit-popup');
     const underbarToggle = get('#edit-underbar');
     popupToggle.disabled = popup.position !== 'anchor';
@@ -1562,7 +1677,7 @@
     editor.setEnabled(toggle.checked);
     updateModeGuides();
   }
-  stage.append(frame, popupRange, popupMarker, underbarGuide);
+  stage.append(frame, popupRange, popupMarker, underbarGuide, vacuumHandle);
   const editor = window.VCTPlacementEditor.create({ element: frame, canvasWidth: 1920, canvasHeight: 1080, resize: true,
     getCanvasRect: () => stage.getBoundingClientRect(),
     value: defaultPlacement(), limits: Object.fromEntries(placementFields.map(f => [f.key, [f.min, f.max, f.initial]])),
@@ -1570,6 +1685,15 @@
   });
   get('#edit-area').onchange = updatePlacementControls;
   const sizeLimits = { width: [0, 0, 0], height: [0, 0, 0], scale: [.25, 2, 1] };
+  const vacuumEditor = window.VCTPlacementEditor.create({
+    element: vacuumHandle, canvasWidth: 100, canvasHeight: 100, getCanvasRect: () => stage.getBoundingClientRect(),
+    value: {}, limits: { ...sizeLimits, scale: [1, 1, 1], x: [0, 100, 50], y: [0, 100, 50] },
+    onChange({ x, y }) {
+      const key = config.layout;
+      config[key] = { ...config[key], vacuumX: x, vacuumY: y };
+      refresh();
+    }
+  });
   const popupEditor = window.VCTPlacementEditor.create({
     element: popupMarker, canvasWidth: 100, canvasHeight: 100, getCanvasRect: () => cards.getBoundingClientRect(),
     value: {}, limits: { ...sizeLimits, x: [0, 100, 50], y: [0, 100, 50] },
@@ -1581,6 +1705,7 @@
     onChange({ y, scale }) { config.underbar = { ...config.underbar, bottom: 1080 - y, scale: Math.round(scale * 100) }; refresh(); }
   });
   get('#edit-popup').onchange = get('#edit-underbar').onchange = updateModeGuides;
+  get('#edit-vacuum-popup').onchange = get('#edit-vacuum-underbar').onchange = updateModeGuides;
   function refresh() {
     render();
     refreshCategoryInputs();
@@ -1605,6 +1730,12 @@
     const typing = get('#message-typing');
     typing.checked = config.messageTyping === true;
     typing.disabled = !supportsMessageTyping(vertical, mode.value || defaultMessageMode());
+    get('#message-typing-timing').hidden = !supportsTypingTiming();
+    for (const field of messageTypingFields) {
+      const input = get('#' + field.key);
+      input.value = config[field.key] ?? field.initial;
+      input.disabled = typing.disabled || !typing.checked;
+    }
     const motion = messageMotionValue(messageMotionField);
     get('#message-motion').value = motion;
     get('#message-tilt').value = messageMotionValue(messageTiltField);
@@ -1621,6 +1752,7 @@
         if (field.checkbox) input.checked = value;
         else input.value = value;
         if (field.anchorOnly) input.closest('label').hidden = popup.position !== 'anchor';
+        if (field.vacuumOnly) input.closest('label').hidden = group.key === 'popup' ? popup.position !== 'vacuum' : !config.underbar?.vacuum;
         if (verticalFields.includes(field) || field === motionVerticalWidth) {
           const groupedOnly = field.key === 'verticalWidth' || field === motionVerticalWidth;
           const writing = config[group.key];
@@ -1630,21 +1762,22 @@
         if (group.key === 'motion' && field.key === 'swayWidth') input.disabled = config.motion?.fall !== 'sway';
         if (group.key === 'motion') {
           const rising = config.motion?.fall === 'rise';
+          const ascending = config.motion?.fall === 'ascend';
           const sliding = config.motion?.fall === 'slide';
           if (['typingDirection', 'typingOverflow', 'fullLineExit', 'fullLineFadeAfter'].includes(field.key)) {
             const settings = config.motion;
-            const supported = rising || (settings?.fall ?? 'straight') === 'straight';
-            const directional = supported && vertical && config.messageTyping && settings?.typingDirection === 'travel';
+            const supported = rising || ascending || (settings?.fall ?? 'straight') === 'straight';
+            const directional = supported && vertical && settings?.typingDirection === 'travel';
             const full = directional && settings.typingOverflow === 'full';
             input.closest('label').hidden = !supported;
-            if (field.key === 'typingDirection') input.disabled = !supported || !vertical || !config.messageTyping;
+            if (field.key === 'typingDirection') input.disabled = !supported || !vertical;
             else if (field.key === 'typingOverflow') input.disabled = !directional;
             else input.disabled = !full || (field.key === 'fullLineFadeAfter' && settings?.fullLineExit !== 'fade');
           }
-          if (field.riseOnly) input.closest('label').hidden = !rising;
+          if (field.riseOnly) input.closest('label').hidden = !rising && !(ascending && field.key === 'riseSpeed');
           else if (field.slideOnly) input.closest('label').hidden = !sliding;
           else if (['x', 'spreadX'].includes(field.key)) input.closest('label').hidden = sliding;
-          else if (['y', 'spreadY', 'speed'].includes(field.key)) input.closest('label').hidden = rising || sliding;
+          else if (['y', 'spreadY', 'speed'].includes(field.key)) input.closest('label').hidden = rising || ascending || sliding;
         }
         if (group.key === 'motion' && ['fallAngle', 'cardAngle', 'tail', 'tailStyle', 'tailStrength'].includes(field.key)) {
           input.disabled = config.motion?.fall !== 'meteor' ||
@@ -1652,7 +1785,8 @@
         }
       }
     }
-    get('#motion-y-hint').textContent = config.motion?.fall === 'rise'
+    get('#motion-y-hint').textContent = config.motion?.fall === 'ascend' ? 'カードは画面下端の外から真上へ移動します。'
+      : config.motion?.fall === 'rise'
       ? '浮上位置Yは画面上端を0%としたカード中心の位置です。'
       : config.motion?.fall === 'slide' ? '停止位置X/Yは画面の左上を0%としたカード中心の位置です。'
       : '落下位置Yは画面上端に対するカード下端の位置です。0でもカード全体が画面外から入ります。';
@@ -1902,6 +2036,16 @@
     else delete config.messageTyping;
     refresh();
   };
+  for (const field of messageTypingFields) {
+    const input = get('#' + field.key);
+    input.onchange = () => {
+      const value = input.valueAsNumber;
+      if (!validLayoutValue(field, value)) status(field.label + 'の設定範囲を確認してください。');
+      else if (value === field.initial) delete config[field.key];
+      else config[field.key] = value;
+      refresh();
+    };
+  }
   get('#message-mode').onchange = e => {
     if (e.target.value) config.messageDisplay = { ...config.messageDisplay, mode: e.target.value };
     else delete config.messageDisplay;
@@ -1927,7 +2071,7 @@
     for (const field of group.fields) {
       const input = get('#' + group.key + '-' + field.key);
       input.onchange = () => {
-        const value = field.checkbox ? input.checked : field.options ? input.value : input.valueAsNumber;
+        const value = field.checkbox ? input.checked : field.options || field.asset ? input.value.trim() : input.valueAsNumber;
         const next = { ...config[group.key], [field.key]: value };
         if (field.optional && input.value === '' && !input.validity.badInput) delete next[field.key];
         if (Object.hasOwn(next, field.key) && !validLayoutValue(field, value)) status(field.label + 'の設定範囲を確認してください。');
@@ -2320,7 +2464,7 @@
     close.textContent = '閉じる';
     close.onclick = () => {
       choiceDialog?.close();
-      for (const id of ['#edit-area', '#edit-popup', '#edit-underbar']) get(id).checked = false;
+      for (const id of ['#edit-area', '#edit-popup', '#edit-underbar', '#edit-vacuum-popup', '#edit-vacuum-underbar']) get(id).checked = false;
       updatePlacementControls();
       panel.hidden = true;
       launcher.hidden = false;
